@@ -1,0 +1,23 @@
+<Window x:Class="NPT.App.Overlay.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nightreign Ping Overlay"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        Left="0" Top="0" Width="10" Height="10">
+    <Grid>
+        <!-- 校準模式時顯示的半透明遮罩與說明 -->
+        <Border x:Name="CalibrationShade" Background="#55000000" Visibility="Collapsed">
+            <TextBlock x:Name="CalibrationHint"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="White" FontSize="22" TextAlignment="Center"
+                       Text="校準模式：拖曳「隊友 1 / 隊友 2」到隊友血條右側&#10;完成後按 Ctrl+Shift+O 儲存並離開" />
+        </Border>
+        <Canvas x:Name="SlotCanvas" />
+    </Grid>
+</Window>

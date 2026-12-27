@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- 同時用 WPF 與 WinForms（只為了系統匣 NotifyIcon），關掉隱含 using 避免命名衝突。 -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>NightreignPingTracker</AssemblyName>
+    <RootNamespace>NPT.App</RootNamespace>
+    <OutDir>$(MSBuildThisFileDirectory)..\..\artifacts\$(Configuration)\</OutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NPT.Core\NPT.Core.csproj" />
+    <!-- 只為了建置順序：確保 Worker 也輸出到同一資料夾。 -->
+    <ProjectReference Include="..\NPT.SteamWorker\NPT.SteamWorker.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>
