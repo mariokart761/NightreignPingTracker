@@ -8,7 +8,8 @@ $project = Join-Path $root 'src\NPT.App\NPT.App.csproj'
 
 foreach ($profile in 'Portable', 'SelfContained') {
     Write-Host "== $profile ==" -ForegroundColor Cyan
-    dotnet publish $project -p:PublishProfile=$profile -nologo -v q
+    # ContinuousIntegrationBuild：內嵌的除錯符號不寫入本機路徑（含使用者名稱）。
+    dotnet publish $project -p:PublishProfile=$profile -p:ContinuousIntegrationBuild=true -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "publish $profile failed" }
 }
 

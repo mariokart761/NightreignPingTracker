@@ -46,8 +46,21 @@ public static class WorkerEntry
             return 2;
         }
 
-        using StreamWriter? pipe = ConnectPipe(opts.GetValueOrDefault(WorkerProtocol.ArgPipe));
+        StreamWriter? pipe = ConnectPipe(opts.GetValueOrDefault(WorkerProtocol.ArgPipe));
+        try
+        {
+            return RunSteam(game, parent, pipe);
+        }
+        finally
+        {
+            // App 先關閉時 pipe 已中斷，Dispose 的 Flush 會丟例外：這是正常結束，不是當機。
+            try { pipe?.Dispose(); }
+            catch (IOException) { }
+        }
+    }
 
+    private static int RunSteam(Process game, Process? parent, StreamWriter? pipe)
+    {
         // 以遊戲 AppId 初始化 Steam API。遊戲剛啟動時 Steam 可能還沒準備好，所以重試。
         Environment.SetEnvironmentVariable("SteamAppId", GameConstants.SteamAppId.ToString());
         Environment.SetEnvironmentVariable("SteamGameId", GameConstants.SteamAppId.ToString());
