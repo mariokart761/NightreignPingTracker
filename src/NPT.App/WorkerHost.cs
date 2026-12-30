@@ -26,7 +26,9 @@ public sealed class WorkerHost : IDisposable
     public bool IsRunning => _worker is { HasExited: false };
     public bool IsElevated { get; private set; }
 
-    public static string WorkerPath => Path.Combine(AppContext.BaseDirectory, "NPT.SteamWorker.exe");
+    /// <summary>Worker 就是自己（帶 --worker 參數）。單一檔案打包時 ProcessPath 仍指向原本的 exe。</summary>
+    public static string WorkerPath => Environment.ProcessPath
+        ?? Path.Combine(AppContext.BaseDirectory, "NightreignPingTracker.exe");
 
     /// <returns>false 表示使用者取消了 UAC 提示或找不到 Worker。</returns>
     public bool Start(int gamePid, bool elevated)
@@ -43,7 +45,8 @@ public sealed class WorkerHost : IDisposable
         var server = new NamedPipeServerStream(pipeName, PipeDirection.In, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
 
-        string args = $"{WorkerProtocol.ArgPipe} {pipeName} " +
+        string args = $"{WorkerProtocol.ArgWorkerMode} " +
+                      $"{WorkerProtocol.ArgPipe} {pipeName} " +
                       $"{WorkerProtocol.ArgGamePid} {gamePid} " +
                       $"{WorkerProtocol.ArgParentPid} {Environment.ProcessId}";
 
@@ -52,7 +55,7 @@ public sealed class WorkerHost : IDisposable
             UseShellExecute = elevated, // runas 需要 ShellExecute
             Verb = elevated ? "runas" : "",
             CreateNoWindow = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+            WorkingDirectory = Path.GetDirectoryName(WorkerPath) ?? AppContext.BaseDirectory,
         };
 
         try

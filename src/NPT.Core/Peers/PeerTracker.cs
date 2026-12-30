@@ -31,6 +31,7 @@ public sealed class PeerTracker
         public required DateTime FirstSeenUtc;
         public DateTime? LastConnectedUtc;
         public ProbeResult Last;
+        public PeerSource Sources;
     }
 
     private readonly Dictionary<ulong, Entry> _peers = new();
@@ -39,20 +40,26 @@ public sealed class PeerTracker
 
     public PeerTracker(TimeSpan? pendingTimeout = null, TimeSpan? disconnectTimeout = null)
     {
-        _pendingTimeout = pendingTimeout ?? TimeSpan.FromSeconds(15);
+        // 「最近一起玩的玩家」可能在 P2P 連線建立前就更新，所以多等一點。
+        _pendingTimeout = pendingTimeout ?? TimeSpan.FromSeconds(45);
         _disconnectTimeout = disconnectTimeout ?? TimeSpan.FromSeconds(5);
     }
 
     public int Count => _peers.Count;
 
-    public void Apply(IpcEvent evt, DateTime nowUtc, IPeerProbe probe)
+    /// <returns>true 表示這是新加入的隊友。</returns>
+    public bool Apply(IpcEvent evt, DateTime nowUtc, IPeerProbe probe, PeerSource source = PeerSource.IpcLog)
     {
         switch (evt.Kind)
         {
             case IpcEventKind.BeginAuthSession:
-                if (!_peers.ContainsKey(evt.SteamId64))
-                    _peers[evt.SteamId64] = new Entry { SteamId64 = evt.SteamId64, FirstSeenUtc = nowUtc };
-                break;
+                if (_peers.TryGetValue(evt.SteamId64, out var existing))
+                {
+                    existing.Sources |= source;
+                    return false;
+                }
+                _peers[evt.SteamId64] = new Entry { SteamId64 = evt.SteamId64, FirstSeenUtc = nowUtc, Sources = source };
+                return true;
 
             case IpcEventKind.EndAuthSession:
                 if (_peers.Remove(evt.SteamId64)) probe.Forget(evt.SteamId64);
@@ -63,6 +70,7 @@ public sealed class PeerTracker
                 _peers.Clear();
                 break;
         }
+        return false;
     }
 
     /// <summary>探測所有隊友、移除逾時者，並回傳依加入順序排列的快照。</summary>
@@ -97,6 +105,7 @@ public sealed class PeerTracker
                 FirstSeenUtc = e.FirstSeenUtc,
                 Connected = e.Last.Connected,
                 Api = e.Last.Api,
+                DetectedBy = e.Sources,
                 PingMs = e.Last.PingMs,
                 Quality = e.Last.Quality,
                 Relayed = e.Last.Relayed,

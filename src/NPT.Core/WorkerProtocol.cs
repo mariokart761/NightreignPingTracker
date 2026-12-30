@@ -17,7 +17,8 @@ public static class WorkerProtocol
     public static WorkerReport? Deserialize(string line) =>
         JsonSerializer.Deserialize<WorkerReport>(line, JsonOptions);
 
-    /// <summary>Worker 命令列參數。</summary>
+    /// <summary>Worker 命令列參數。第一個參數為 --worker 時，主程式以 Worker 模式執行。</summary>
+    public const string ArgWorkerMode = "--worker";
     public const string ArgPipe = "--pipe";
     public const string ArgGamePid = "--game-pid";
     public const string ArgParentPid = "--parent-pid";

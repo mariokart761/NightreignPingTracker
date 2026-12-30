@@ -11,49 +11,48 @@ using NPT.Core;
 namespace NPT.App.Overlay;
 
 /// <summary>
-/// 覆蓋整個遊戲客戶區的透明、置頂、滑鼠穿透視窗。
-/// 標記位置以「遊戲高度」為單位存放，視窗大小改變時重新排版。
-/// 校準模式下取消穿透，可以拖曳標記。
+/// 覆蓋整個遊戲客戶區的透明、置頂、滑鼠穿透視窗，右上角放一個隊友 ping 面板。
+/// 面板位置以「距離右緣 / 上緣，遊戲高度的倍數」存放，視窗大小改變時重新排版。
+/// 校準模式下取消穿透，可以拖曳面板。
 /// </summary>
 public partial class OverlayWindow : Window
 {
-    private const int SlotCount = 2;
+    /// <summary>黑夜君臨一隊三人：最多兩位隊友。</summary>
+    private const int MaxPeers = 2;
 
     private readonly AppSettings _settings;
-    private readonly List<SlotView> _slots = new();
+    private readonly PeerPanel _panel = new();
     private readonly DispatcherTimer _followTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private IReadOnlyList<PeerSnapshot> _peers = Array.Empty<PeerSnapshot>();
     private IntPtr _gameHwnd;
     private IntPtr _selfHwnd;
     private Native.RECT _lastRect;
 
-    private SlotView? _dragging;
+    private bool _dragging;
     private Point _dragOffset;
 
     public bool Calibrating { get; private set; }
+
+    /// <summary>使用者拖曳面板後，新位置已寫入設定。</summary>
+    public event Action? PanelMoved;
 
     public OverlayWindow(AppSettings settings)
     {
         _settings = settings;
         InitializeComponent();
 
-        for (int i = 0; i < SlotCount; i++)
-        {
-            var slot = new SlotView(i);
-            slot.MouseLeftButtonDown += Slot_MouseDown;
-            slot.MouseMove += Slot_MouseMove;
-            slot.MouseLeftButtonUp += Slot_MouseUp;
-            slot.SizeChanged += (_, _) => LayoutSlots();
-            _slots.Add(slot);
-            SlotCanvas.Children.Add(slot);
-        }
+        _panel.MouseLeftButtonDown += Panel_MouseDown;
+        _panel.MouseMove += Panel_MouseMove;
+        _panel.MouseLeftButtonUp += Panel_MouseUp;
+        _panel.SizeChanged += (_, _) => LayoutPanel();
+        PanelCanvas.Children.Add(_panel);
 
         SourceInitialized += (_, _) =>
         {
             _selfHwnd = new WindowInteropHelper(this).Handle;
             ApplyClickThrough(true);
         };
-        SizeChanged += (_, _) => LayoutSlots();
+        SizeChanged += (_, _) => Render();
         _followTimer.Tick += (_, _) => Follow();
     }
 
@@ -90,37 +89,30 @@ public partial class OverlayWindow : Window
         Follow();
     }
 
-    /// <summary>設定改變後重新繪製（例如交換順序、切換顯示）。</summary>
+    /// <summary>設定改變後重新繪製。</summary>
     public void Refresh()
     {
         Render();
         Follow();
     }
 
+    private double ScaledFontSize => _settings.FontSize * Math.Max(ActualHeight, 1) / 1080d;
+
     private void Render()
     {
-        // 依加入順序分配槽位；SwapSlots 讓使用者對齊遊戲 HUD 的實際順序。
-        var ordered = _peers.Take(SlotCount).ToList();
-        if (_settings.SwapSlots && ordered.Count == 2) ordered.Reverse();
-
-        for (int i = 0; i < SlotCount; i++)
-            _slots[i].ShowPeer(i < ordered.Count ? ordered[i] : null, _settings, Calibrating);
-        LayoutSlots();
+        // 只顯示已建立 P2P 連線的隊友（尚未連上的可能是上一場殘留的紀錄），依加入順序。
+        var connected = _peers.Where(p => p.Connected).Take(MaxPeers).ToList();
+        _panel.Show(connected, _settings, Calibrating, ScaledFontSize);
+        LayoutPanel();
     }
 
-    private void LayoutSlots()
+    /// <summary>依「距離右緣 / 上緣」放置面板；面板寬度改變時向左延伸，右緣保持不動。</summary>
+    private void LayoutPanel()
     {
-        double h = ActualHeight;
-        if (h <= 0) return;
-
-        foreach (var slot in _slots)
-        {
-            slot.SetFontSize(_settings.FontSize * h / 1080d);
-            if (slot == _dragging) continue;
-            var pos = _settings.Slots[slot.Index];
-            Canvas.SetLeft(slot, pos.X * h);
-            Canvas.SetTop(slot, pos.Y * h - slot.ActualHeight / 2);
-        }
+        double h = ActualHeight, w = ActualWidth;
+        if (h <= 0 || _dragging) return;
+        Canvas.SetLeft(_panel, w - _settings.PanelRight * h - _panel.ActualWidth);
+        Canvas.SetTop(_panel, _settings.PanelTop * h);
     }
 
     /// <summary>跟隨遊戲視窗的位置與大小，並決定是否顯示。</summary>
@@ -152,7 +144,7 @@ public partial class OverlayWindow : Window
         if (moved)
         {
             _lastRect = r;
-            LayoutSlots();
+            Render();
         }
     }
 
@@ -168,33 +160,33 @@ public partial class OverlayWindow : Window
 
     // ---- 校準模式拖曳 ----
 
-    private void Slot_MouseDown(object sender, MouseButtonEventArgs e)
+    private void Panel_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!Calibrating || sender is not SlotView slot) return;
-        _dragging = slot;
-        _dragOffset = e.GetPosition(slot);
-        slot.CaptureMouse();
+        if (!Calibrating) return;
+        _dragging = true;
+        _dragOffset = e.GetPosition(_panel);
+        _panel.CaptureMouse();
         e.Handled = true;
     }
 
-    private void Slot_MouseMove(object sender, MouseEventArgs e)
+    private void Panel_MouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragging is null || sender != _dragging) return;
-        var p = e.GetPosition(SlotCanvas);
-        Canvas.SetLeft(_dragging, p.X - _dragOffset.X);
-        Canvas.SetTop(_dragging, p.Y - _dragOffset.Y);
+        if (!_dragging) return;
+        var p = e.GetPosition(PanelCanvas);
+        Canvas.SetLeft(_panel, p.X - _dragOffset.X);
+        Canvas.SetTop(_panel, p.Y - _dragOffset.Y);
     }
 
-    private void Slot_MouseUp(object sender, MouseButtonEventArgs e)
+    private void Panel_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragging is null) return;
-        double h = ActualHeight;
-        var pos = _settings.Slots[_dragging.Index];
-        pos.X = Canvas.GetLeft(_dragging) / h;
-        pos.Y = (Canvas.GetTop(_dragging) + _dragging.ActualHeight / 2) / h;
-        _dragging.ReleaseMouseCapture();
-        _dragging = null;
-        LayoutSlots();
+        if (!_dragging) return;
+        double h = ActualHeight, w = ActualWidth;
+        _settings.PanelRight = (w - (Canvas.GetLeft(_panel) + _panel.ActualWidth)) / h;
+        _settings.PanelTop = Canvas.GetTop(_panel) / h;
+        _panel.ReleaseMouseCapture();
+        _dragging = false;
+        LayoutPanel();
+        PanelMoved?.Invoke();
     }
 
     protected override void OnClosed(EventArgs e)

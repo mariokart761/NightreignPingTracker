@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
-    <!-- 同時用 WPF 與 WinForms（只為了系統匣 NotifyIcon），關掉隱含 using 避免命名衝突。 -->
+    <!-- 同時用 WPF 與 WinForms（系統匣 NotifyIcon、ColorDialog），關掉隱含 using 避免命名衝突。 -->
     <ImplicitUsings>disable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -12,15 +12,26 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>NightreignPingTracker</AssemblyName>
     <RootNamespace>NPT.App</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>Nightreign Ping Tracker</Product>
     <OutDir>$(MSBuildThisFileDirectory)..\..\artifacts\$(Configuration)\</OutDir>
+
+    <!-- 自訂 Main（Program.cs）：同一個 exe 依參數決定執行主程式或 Worker 模式。 -->
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <StartupObject>NPT.App.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- App.xaml 不再是 ApplicationDefinition，SDK 會自動把它當成 Page 編譯。 -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\NPT.Core\NPT.Core.csproj" />
-    <!-- 只為了建置順序：確保 Worker 也輸出到同一資料夾。 -->
-    <ProjectReference Include="..\NPT.SteamWorker\NPT.SteamWorker.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\NPT.SteamWorker\NPT.SteamWorker.csproj" />
   </ItemGroup>
 
 </Project>

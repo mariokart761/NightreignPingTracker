@@ -21,7 +21,10 @@ public sealed class AppController : IDisposable
     private readonly WorkerHost _worker = new();
     private readonly OverlayWindow _overlay;
     private readonly HotkeyManager _hotkeys = new();
+    private readonly TrayIconRenderer _icons = new();
     private readonly Forms.NotifyIcon _tray;
+    private SettingsWindow? _settingsWindow;
+    private TrayState _trayState = TrayState.Idle;
     private readonly Forms.ToolStripMenuItem _statusItem = new("尚未偵測到遊戲") { Enabled = false };
     private readonly Forms.ToolStripMenuItem _overlayItem = new("顯示懸浮 ping (Ctrl+Shift+P)") { CheckOnClick = true };
     private readonly Forms.ToolStripMenuItem _elevateItem = new("以系統管理員啟用 ETW 量測（舊版 API 用）") { Visible = false };
@@ -34,6 +37,7 @@ public sealed class AppController : IDisposable
     public AppController()
     {
         _overlay = new OverlayWindow(_settings);
+        _overlay.PanelMoved += () => _settingsWindow?.SyncPanelPosition();
 
         _overlayItem.Checked = _settings.OverlayEnabled;
         _overlayItem.CheckedChanged += (_, _) => SetOverlayEnabled(_overlayItem.Checked);
@@ -43,27 +47,29 @@ public sealed class AppController : IDisposable
         menu.Items.Add(_statusItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(_overlayItem);
-        menu.Items.Add("校準標記位置 (Ctrl+Shift+O)", null, (_, _) => ToggleCalibration());
-        menu.Items.Add("交換隊友順序 (Ctrl+Shift+S)", null, (_, _) => SwapSlots());
+        menu.Items.Add("調整面板位置 (Ctrl+Shift+O)", null, (_, _) => ToggleCalibration());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("開啟 Steam 主控台並複製 log_ipc 指令", null, (_, _) => PromptLogIpc(force: true));
         menu.Items.Add(_elevateItem);
         menu.Items.Add("開啟設定與記錄資料夾", null, (_, _) => OpenDataFolder());
         menu.Items.Add(new Forms.ToolStripSeparator());
+        var settingsItem = new Forms.ToolStripMenuItem("設定…", null, (_, _) => OpenSettings());
+        settingsItem.Font = new Font(settingsItem.Font, System.Drawing.FontStyle.Bold); // 預設動作（雙擊圖示）
+        menu.Items.Add(settingsItem);
         menu.Items.Add("結束", null, (_, _) => System.Windows.Application.Current.Shutdown());
 
         _tray = new Forms.NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = _icons.AppIcon,
             Text = "Nightreign Ping Tracker",
             ContextMenuStrip = menu,
             Visible = true,
         };
         _tray.BalloonTipClicked += (_, _) => { _balloonAction?.Invoke(); _balloonAction = null; };
+        _tray.DoubleClick += (_, _) => OpenSettings();
 
         _hotkeys.Register(ModifierKeys.Control | ModifierKeys.Shift, Key.P, () => _overlayItem.Checked = !_overlayItem.Checked);
         _hotkeys.Register(ModifierKeys.Control | ModifierKeys.Shift, Key.O, ToggleCalibration);
-        _hotkeys.Register(ModifierKeys.Control | ModifierKeys.Shift, Key.S, SwapSlots);
 
         _watcher.GameStarted += OnGameStarted;
         _watcher.GameExited += OnGameExited;
@@ -87,6 +93,7 @@ public sealed class AppController : IDisposable
         _restartAttempts = 0;
         _overlay.AttachTo(hwnd);
         _worker.Start(game.Id, elevated: false);
+        SetTrayState(TrayState.Monitoring, "監控中");
     }
 
     private void OnGameExited()
@@ -95,6 +102,41 @@ public sealed class AppController : IDisposable
         _overlay.Detach();
         _elevateItem.Visible = false;
         _statusItem.Text = "尚未偵測到遊戲";
+        SetTrayState(TrayState.Idle, null);
+    }
+
+    /// <summary>更新系統匣圖示的狀態圓點與滑鼠提示文字（提示最多 127 字）。</summary>
+    private void SetTrayState(TrayState state, string? detail)
+    {
+        if (state != _trayState)
+        {
+            _trayState = state;
+            _tray.Icon = _icons.Get(state);
+        }
+        string text = "Nightreign Ping Tracker" + (detail is null ? "" : "\n" + detail);
+        _tray.Text = text.Length > 127 ? text[..127] : text;
+    }
+
+    /// <summary>使用者開了 log_ipc 備援，但本次 Steam 工作階段還沒輸入指令。</summary>
+    private bool NeedsLogIpc(WorkerStatus st) => _settings.UseLogIpc && st.LogIpc == LogIpcState.Inactive;
+
+    private TrayState StateFor(WorkerReport report)
+    {
+        var st = report.Status;
+        if (st.Error is not null || NeedsLogIpc(st) || st.NeedsElevation)
+            return TrayState.Attention;
+
+        // 以 ping 最差的隊友決定顏色。
+        var worst = report.Peers.Where(p => p.Connected && p.PingMs is not null).Select(p => p.PingMs).DefaultIfEmpty(null).Max();
+        if (worst is null) return TrayState.Monitoring;
+        return PingGrading.Grade(worst, _settings.GoodBelowMs, _settings.PlayableBelowMs, _settings.RiskyBelowMs) switch
+        {
+            PingGrade.Good => TrayState.Good,
+            PingGrade.Playable => TrayState.Playable,
+            PingGrade.Risky => TrayState.Risky,
+            PingGrade.Unplayable => TrayState.Unplayable,
+            _ => TrayState.Monitoring,
+        };
     }
 
     private void RestartWorker(bool elevated)
@@ -127,16 +169,18 @@ public sealed class AppController : IDisposable
         var st = report.Status;
         _overlay.UpdatePeers(report.Peers);
 
+        var connected = report.Peers.Where(p => p.Connected).ToList();
         if (st.Error is not null)
             _statusItem.Text = st.Error;
-        else if (st.LogIpc == LogIpcState.Inactive)
+        else if (NeedsLogIpc(st))
             _statusItem.Text = "需要在 Steam 主控台輸入 log_ipc 指令";
         else
-            _statusItem.Text = report.Peers.Count == 0
+            _statusItem.Text = connected.Count == 0
                 ? "監控中：尚無隊友"
-                : "監控中：" + string.Join("、", report.Peers.Select(p => $"{p.Name} {(p.PingMs is { } ms ? $"{ms:0}ms" : "--")}"));
+                : "監控中：" + string.Join("、", connected.Select(p => $"{p.Name} {(p.PingMs is { } ms ? $"{ms:0}ms" : "--")}"));
+        SetTrayState(StateFor(report), _statusItem.Text);
 
-        if (st.LogIpc == LogIpcState.Inactive && !_logIpcPrompted)
+        if (NeedsLogIpc(st) && !_logIpcPrompted)
         {
             _logIpcPrompted = true;
             PromptLogIpc(force: false);
@@ -165,10 +209,35 @@ public sealed class AppController : IDisposable
             "Steam 主控台已開啟，指令已複製到剪貼簿：在主控台按 Ctrl+V 再按 Enter 即可（紅字錯誤可忽略）。");
     }
 
+    private void OpenSettings()
+    {
+        if (_settingsWindow is not null)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+        _settingsWindow = new SettingsWindow(_settings, applied: OnSettingsApplied, calibrate: ToggleCalibration)
+        {
+            Icon = System.Windows.Media.Imaging.BitmapFrame.Create(
+                new Uri("pack://application:,,,/Assets/app.ico")),
+        };
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    private void OnSettingsApplied()
+    {
+        _overlayItem.Checked = _settings.OverlayEnabled;
+        _logIpcPrompted = false; // 剛開啟 log_ipc 備援時，下一筆報告就會提示
+        _overlay.Refresh();
+    }
+
     private void SetOverlayEnabled(bool on)
     {
         _settings.OverlayEnabled = on;
         _settings.Save();
+        _settingsWindow?.SyncOverlayEnabled();
         _overlay.Refresh();
     }
 
@@ -180,13 +249,6 @@ public sealed class AppController : IDisposable
             return;
         }
         _overlay.SetCalibrating(!_overlay.Calibrating);
-    }
-
-    private void SwapSlots()
-    {
-        _settings.SwapSlots = !_settings.SwapSlots;
-        _settings.Save();
-        _overlay.Refresh();
     }
 
     private static void OpenDataFolder()
@@ -206,8 +268,10 @@ public sealed class AppController : IDisposable
         _worker.Dispose();
         _watcher.Dispose();
         _hotkeys.Dispose();
+        _settingsWindow?.Close();
         _overlay.Close();
         _tray.Visible = false;
         _tray.Dispose();
+        _icons.Dispose();
     }
 }

@@ -9,6 +9,17 @@ public enum PeerApiKind
     LegacyNetworking,
 }
 
+/// <summary>隊友是由哪個來源偵測到的（可複選）。</summary>
+[Flags]
+public enum PeerSource
+{
+    None = 0,
+    /// <summary>Steam IPC 日誌的 BeginAuthSession（需要 log_ipc）。</summary>
+    IpcLog = 1,
+    /// <summary>Steam「最近一起玩的玩家」（不需要 log_ipc）。</summary>
+    Coplay = 2,
+}
+
 /// <summary>一位隊友在某一時刻的連線狀態。</summary>
 public sealed record PeerSnapshot
 {
@@ -21,6 +32,7 @@ public sealed record PeerSnapshot
     public bool Connected { get; init; }
     public bool? Relayed { get; init; }
     public PeerApiKind Api { get; init; }
+    public PeerSource DetectedBy { get; init; }
     /// <summary>首次偵測到的時間，用來決定在畫面上的槽位順序。</summary>
     public required DateTime FirstSeenUtc { get; init; }
 }

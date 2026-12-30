@@ -11,15 +11,16 @@ namespace NPT.SteamWorker;
 /// Steam API 子程序。以遊戲的 AppId 初始化 Steam API 來查詢隊友連線，
 /// 遊戲（或 App）一結束就跟著結束，Steam 才不會一直以為遊戲還在執行。
 ///
-/// 用法：NPT.SteamWorker.exe [--pipe 名稱] [--game-pid PID] [--parent-pid PID]
+/// 用法：NightreignPingTracker.exe --worker [--pipe 名稱] [--game-pid PID] [--parent-pid PID]
 /// 沒有 --pipe 時為除錯模式，報告只寫進日誌檔。
 /// </summary>
-internal static class Program
+public static class WorkerEntry
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(5);
 
-    private static int Main(string[] args)
+    /// <param name="args">不含 --worker 本身的參數。</param>
+    public static int Main(string[] args)
     {
         try
         {
@@ -80,7 +81,8 @@ internal static class Program
 
     private static void Loop(Process game, Process? parent, StreamWriter? pipe)
     {
-        string selfTag = Path.GetFileName(Environment.ProcessPath ?? "NPT.SteamWorker.exe") + ":";
+        // 主程式本身不呼叫 Steam API，所以日誌中這個 exe 名稱的呼叫一定來自 Worker。
+        string selfTag = Path.GetFileName(Environment.ProcessPath ?? "NightreignPingTracker.exe") + ":";
         string logPath = SteamPaths.IpcLogPath;
         Log.Info($"IPC log: {logPath}");
 
@@ -89,6 +91,8 @@ internal static class Program
         var tracker = new PeerTracker();
         var tailer = new LogTailer(logPath);
         var selfTest = new LogIpcSelfTest(DateTime.UtcNow);
+        var coplay = new CoplayTracker(GameConstants.SteamAppId);
+        var connectedLogged = new HashSet<ulong>();
         bool firstBatch = true;
         DateTime lastFlush = DateTime.MinValue;
         DateTime lastDebugDump = DateTime.MinValue;
@@ -110,11 +114,26 @@ internal static class Program
                 if (!IpcLogParser.TryParse(line, GameConstants.IpcProcessTag, selfTag, out var evt)) continue;
                 // 第一批是檔案尾端的舊資料：只用來還原隊友清單，不算進自我檢測。
                 if (!firstBatch) selfTest.OnEvent(evt, now);
-                if (evt.Kind != IpcEventKind.SelfTestEcho) tracker.Apply(evt, now, probe);
+                if (evt.Kind == IpcEventKind.SelfTestEcho) continue;
+                if (evt.Kind == IpcEventKind.BeginAuthSession && !firstBatch)
+                    Log.Info($"[detect] ipc    {evt.SteamId64}");
+                tracker.Apply(evt, now, probe, PeerSource.IpcLog);
             }
             firstBatch = false;
 
+            // 第二個來源：Steam「最近一起玩的玩家」（遊戲呼叫 SetPlayedWith 時更新），不需要 log_ipc。
+            foreach (ulong id in coplay.Poll(ReadCoplayList(), now))
+            {
+                bool added = tracker.Apply(new IpcEvent(IpcEventKind.BeginAuthSession, id), now, probe, PeerSource.Coplay);
+                Log.Info($"[detect] coplay {id} \"{probe.GetName(id)}\"{(added ? "" : " (已由 ipc 偵測)")}");
+            }
+
             var peers = tracker.Tick(now, probe);
+
+            // 診斷：記下每位隊友第一次連上的時間與來源，用來比較兩種偵測方式的時機。
+            foreach (var p in peers.Where(p => p.Connected && connectedLogged.Add(p.SteamId64)))
+                Log.Info($"[connected] {p.SteamId64} \"{p.Name}\" via={p.DetectedBy} api={p.Api} relayed={p.Relayed} " +
+                         $"detected+{(now - p.FirstSeenUtc).TotalSeconds:0.0}s");
 
             if (probe.LegacyPeerWithoutEtw && !etw.Running && EtwPingMonitor.IsElevated)
             {
@@ -142,6 +161,19 @@ internal static class Program
             }
 
             Thread.Sleep(TickInterval);
+        }
+    }
+
+    private static IEnumerable<CoplayEntry> ReadCoplayList()
+    {
+        int count = SteamFriends.GetCoplayFriendCount();
+        for (int i = 0; i < count; i++)
+        {
+            var id = SteamFriends.GetCoplayFriend(i);
+            yield return new CoplayEntry(
+                (ulong)id,
+                SteamFriends.GetFriendCoplayTime(id),
+                (uint)SteamFriends.GetFriendCoplayGame(id));
         }
     }
 

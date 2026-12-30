@@ -16,8 +16,8 @@
             <TextBlock x:Name="CalibrationHint"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="White" FontSize="22" TextAlignment="Center"
-                       Text="校準模式：拖曳「隊友 1 / 隊友 2」到隊友血條右側&#10;完成後按 Ctrl+Shift+O 儲存並離開" />
+                       Text="校準模式：拖曳隊友 ping 面板到想要的位置&#10;完成後按 Ctrl+Shift+O 儲存並離開" />
         </Border>
-        <Canvas x:Name="SlotCanvas" />
+        <Canvas x:Name="PanelCanvas" />
     </Grid>
 </Window>

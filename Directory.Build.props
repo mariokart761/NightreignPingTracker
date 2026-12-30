@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- 除錯符號嵌入 dll：單一執行檔發佈時不會多出 .pdb 檔，例外堆疊仍有行號。 -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+</Project>

@@ -485,3 +485,5 @@ $RECYCLE.BIN/
 
 # 範本的 *.app（macOS）會誤排除 NPT.App 專案資料夾
 !src/NPT.App/
+# 發佈設定不含機密，需要進版控
+!src/NPT.App/Properties/PublishProfiles/*.pubxml
