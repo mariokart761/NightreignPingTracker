@@ -15,6 +15,12 @@ public sealed class AppSettings
     /// </summary>
     public bool UseLogIpc { get; set; }
 
+    /// <summary>
+    /// 啟動時要求系統管理員權限（舊版 Steam API 的 ETW 量測需要）。
+    /// 預設開啟，可在設定畫面關閉；關閉後只在偵測到舊版 API 連線時才提示。
+    /// </summary>
+    public bool RunElevated { get; set; } = true;
+
     // 隊友面板位置。單位是「遊戲畫面高度」：右上角 HUD 貼齊右緣並隨高度縮放，
     // 所以以「距離右緣」與「距離上緣」表示，16:9 與 21:9 都能對齊。
     // 預設值來自 1080p 截圖：金錢顯示左側的空白處，面板右緣約在 x=1560、上緣約在 y=30。

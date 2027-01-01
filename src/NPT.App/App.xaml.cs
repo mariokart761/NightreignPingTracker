@@ -12,14 +12,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        _singleInstance = new Mutex(true, "NightreignPingTracker.SingleInstance", out bool isNew);
-        if (!isNew)
+        _singleInstance = SingleInstance.TryAcquire();
+        if (_singleInstance is null)
         {
             MessageBox.Show("Nightreign Ping Tracker 已經在執行（請看系統匣）。", "Nightreign Ping Tracker");
             Shutdown();
             return;
         }
 
+        LegacyAutoStart.RemoveEntry();
         _controller = new AppController();
         _controller.Start();
     }

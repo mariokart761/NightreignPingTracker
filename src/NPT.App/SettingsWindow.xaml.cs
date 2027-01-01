@@ -26,7 +26,6 @@ public partial class SettingsWindow : Window
 
         InitializeComponent();
         DataContext = _edit;
-        AutoStartBox.IsChecked = AutoStart.IsEnabled;
         VersionText.Text = "v" + (Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "?");
         Loaded += (_, _) => RefreshSwatches();
@@ -118,7 +117,7 @@ public partial class SettingsWindow : Window
         ErrorText.Visibility = Visibility.Visible;
     }
 
-    /// <returns>全部成功才回傳 true；false 時錯誤已顯示，視窗應保持開啟。</returns>
+    /// <returns>已套用並儲存時為 true；false 時錯誤已顯示，視窗應保持開啟。</returns>
     private bool TryApply()
     {
         if (ValidateInput() is { } error)
@@ -131,15 +130,6 @@ public partial class SettingsWindow : Window
         _live.CopyFrom(_edit);
         _live.Save();
         _applied();
-        try
-        {
-            AutoStart.Set(AutoStartBox.IsChecked == true);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
-        {
-            ShowError("其他設定已儲存，但無法寫入開機啟動設定：" + ex.Message);
-            return false;
-        }
         return true;
     }
 

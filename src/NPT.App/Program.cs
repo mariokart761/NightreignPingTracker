@@ -17,6 +17,12 @@ public static class Program
         if (args.Length > 0 && args[0] == WorkerProtocol.ArgWorkerMode)
             return WorkerEntry.Main(args.Skip(1).ToArray());
 
+        // 必須在 App 取得單一執行個體的 Mutex 之前，否則提權後的新程序會以為已經在執行。
+        if (Elevation.ShouldRelaunch(args, AppSettings.Load().RunElevated,
+                Environment.IsPrivilegedProcess, SingleInstance.IsRunning())
+            && Elevation.TryRelaunch())
+            return 0;
+
         var app = new App();
         app.InitializeComponent();
         return app.Run();

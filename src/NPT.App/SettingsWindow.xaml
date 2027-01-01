@@ -123,7 +123,9 @@
 
         <GroupBox Header="系統">
             <StackPanel>
-                <CheckBox x:Name="AutoStartBox" Content="登入 Windows 時自動啟動" />
+                <CheckBox x:Name="RunElevatedBox" Content="啟動時要求系統管理員權限（舊版 Steam API 量測用）"
+                          IsChecked="{Binding RunElevated}"
+                          ToolTip="下次啟動程式時生效。關閉後，偵測到隊友使用舊版 Steam API 時才會提示。" />
                 <CheckBox Content="備援：同時用 Steam log_ipc 偵測隊友（需在 Steam 主控台輸入指令）"
                           IsChecked="{Binding UseLogIpc}"
                           ToolTip="預設只用 Steam「最近一起玩的玩家」偵測隊友，不需要任何操作。若偵測不到隊友，可開啟這個備援。" />

@@ -8,15 +8,15 @@
 
 | 檔案 | 大小 | 說明 |
 |---|---|---|
-| `NightreignPingTracker-v0.1.0-self-contained.zip` | 約 78 MB | 免安裝，直接執行。適合分享給其他玩家 |
-| `NightreignPingTracker-v0.1.0-portable.zip` | 約 8 MB | 需要先安裝 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64） |
+| `NightreignPingTracker-v0.2.0-self-contained.zip` | 約 78 MB | 免安裝，直接執行。適合分享給其他玩家 |
+| `NightreignPingTracker-v0.2.0-portable.zip` | 約 8 MB | 需要先安裝 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64） |
 
 檔案放在 [Releases](https://github.com/mariokart761/NightreignPingTracker/releases)，解壓縮後兩者都是單一執行檔（大小為解壓縮後）。第一次啟動時會把內容解壓到 `%TEMP%\.net\NightreignPingTracker\`。
 
 ## 使用方式
 
 1. 遊戲設為**無邊框視窗**或**視窗模式**。全螢幕獨佔模式下看不到懸浮窗。
-2. 執行 `NightreignPingTracker.exe`，它會常駐在系統匣。雙擊圖示可以開啟設定。
+2. 執行 `NightreignPingTracker.exe`，在 UAC 提示按「是」，它會常駐在系統匣。雙擊圖示可以開啟設定。
 3. 啟動遊戲後會自動開始監控，不需要任何操作。程式透過 Steam「最近一起玩的玩家」偵測隊友。
 4. 隊友的 ping 會列在畫面右上角、金錢顯示的左邊。想換位置時按 `Ctrl+Shift+O`，拖曳面板，再按一次 `Ctrl+Shift+O` 儲存。
 
@@ -30,7 +30,7 @@
 * 懸浮顯示：開關、名稱、品質圓點、字型大小
 * Ping 門檻（預設 80 / 120 / 250 ms）與各級顏色
 * 調整面板位置、重設預設位置
-* 登入 Windows 時自動啟動
+* 啟動時要求系統管理員權限（預設開啟；舊版 Steam API 量測用）
 * 備援偵測：偵測不到隊友時，可以開啟「同時用 Steam log_ipc 偵測」。開啟後，若本次 Steam 工作階段還沒輸入指令，程式會開啟 Steam 主控台並把指令複製到剪貼簿，只要按 `Ctrl+V`、`Enter`。
 
 **系統匣圖示**右下角的圓點表示目前狀態：
@@ -47,7 +47,7 @@
 ## 運作原理
 
 ```
-NightreignPingTracker.exe（常駐、一般權限）
+NightreignPingTracker.exe（常駐，預設以系統管理員權限執行）
  ├─ GameWatcher     偵測 nightreign.exe 的啟動與結束
  ├─ WorkerHost      遊戲啟動時，以 --worker 參數再啟動自己一次，透過 Named Pipe 接收報告
  ├─ OverlayWindow   透明、置頂、滑鼠穿透；跟隨遊戲視窗；右上角隊友面板可拖曳
@@ -65,7 +65,7 @@ NightreignPingTracker.exe --worker（Worker 模式，遊戲執行期間才存在
 
 * **log_ipc 自我檢測**：Worker 每 5 秒呼叫一次 `SendClanChatMessage`。日誌裡出現這筆呼叫就代表 log_ipc 已啟用。只有在設定裡開了 log_ipc 備援、而且指令還沒生效時，才會提示使用者。
 * **偵測時機診斷**：`logs\worker-*.log` 會記錄 `[detect] coplay`、`[detect] ipc`、`[connected] ... via=...`，用來比較兩個來源偵測到隊友的時間點。
-* **權限**：預設不需要系統管理員。只有偵測到舊版 API 的連線時，才會提示以系統管理員重新啟動 Worker。
+* **權限**：預設在啟動時要求系統管理員權限，才能量測舊版 API 的連線。在 UAC 按「否」仍會以一般權限執行。也可以在設定關閉「啟動時要求系統管理員權限」，改為偵測到舊版 API 的連線時才提示以系統管理員重新啟動 Worker。
 
 ## 開發
 
